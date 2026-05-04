@@ -3,35 +3,22 @@
 // domain score cards, priority alerts, standout summary, article picks, and benchmark charts.
 import { useState, useEffect, useRef } from 'react'
 import { Link, useLocation, Navigate } from 'react-router-dom'
-import { useAuth } from '@clerk/clerk-react'
 import './Dashboard.css'
 import { ARTICLES } from '../data/articles'
 import { getRecommendedArticles } from '../utils/recommendations'
 import SleepDurationChart from '../components/SleepDurationChart'
 import PhysicalActivityChart from '../components/PhysicalActivityChart'
-import { calculateSnapshotFromResponses, calculateSnapshotFromCheckin } from '../utils/scoring'
-
-const API = import.meta.env.VITE_API_URL || 'https://brainhealth-iteration2-production.up.railway.app/api'
-const LS_KEY = 'bb_guest_habits'
-const isGuest = () => localStorage.getItem('bb_is_guest') === 'true'
+import { calculateSnapshotFromResponses } from '../utils/scoring'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Constants
 // ─────────────────────────────────────────────────────────────────────────────
 // Emoji icons displayed next to each domain score bar
 const DOMAIN_ICONS = {
-  sleep_rhythm:     '',
-  move_mode:        '',
-  cognitive_strain: '',
-  social_energy:    '',
-}
-
-// Actionable tips for each domain risk area
-const DOMAIN_TIPS = {
-  sleep_rhythm:    '💡 Try going to bed 30 minutes earlier tonight — even small shifts help.',
-  move_mode:       '💡 Take a 10-minute walk after your next meal to boost your energy.',
-  screen_exposure: '💡 Put your phone face-down 1 hour before bed to improve sleep quality.',
-  social_energy:   '💡 Send one message to a friend today — connection starts small.',
+  sleep_rhythm:     '🌙',
+  move_mode:        '🏃',
+  cognitive_strain: '🧠',
+  social_energy:    '🤝',
 }
 
 // Reference average sleep hours for the 18-24 age group (used in the standout card)
@@ -96,7 +83,7 @@ const PET_STATES = {
     mouthType: 'yawn',
     animClass: 'pet-anim-slow',
     extras:    'zzz',
-    label:     'Tired',
+    label:     '😴 Tired',
     badgeClass:'badge-tired',
   },
   stressed: {
@@ -174,14 +161,14 @@ function getPetSpeech(snapshot) {
     return "Life is good! 😊 Your habits are really paying off — keep this going!"
   }
   if (overallScore >= 55) {
-    if (get('sleep_rhythm')     < 50) return "Yaaawn... running on low batteries today. My rest score is dragging me down..."
+    if (get('sleep_rhythm')     < 50) return "Yaaawn... running on low batteries today. 😴 My rest score is dragging me down..."
     if (get('cognitive_strain') < 50) return "My thoughts are all tangled up... 🌀 Too much going on. I need a mental break."
     if (get('social_energy')    < 50) return "Feeling a little isolated in here... 🥺 Could we connect with someone today?"
     return "Doing okay, but there's room to grow! 🤔 Which area should we focus on first?"
   }
   if (overallScore >= 38) {
     if (get('cognitive_strain') < 42) return "Everything feels overwhelming right now... 😰 Please help me slow down and breathe."
-    if (get('sleep_rhythm')     < 42) return "Can't... keep... eyes... open... I really, really need more sleep. Please."
+    if (get('sleep_rhythm')     < 42) return "Can't... keep... eyes... open... 😴 I really, really need more sleep. Please."
     return "I'm struggling a bit today... 😓 But I know we can turn this around together!"
   }
   return "I'm not feeling well at all... 😢 My scores are really suffering. Please take better care of me."
@@ -508,80 +495,43 @@ function BrainPet({ petState, onPoke, isPoking }) {
 // ─────────────────────────────────────────────────────────────────────────────
 function Dashboard() {
   const location = useLocation()
-  const { getToken } = useAuth()
 
+  // Try to read the snapshot from localStorage (persisted after onboarding)
   const storedSnapshot = localStorage.getItem('brainboostSnapshot')
   let parsedSnapshot = null
+
   if (storedSnapshot) {
-    try { parsedSnapshot = JSON.parse(storedSnapshot) } catch { parsedSnapshot = null }
+    try {
+      parsedSnapshot = JSON.parse(storedSnapshot)
+    } catch {
+      // Ignore malformed data — falls through to null
+      parsedSnapshot = null
+    }
   }
+
   const baseSnapshot = location.state ?? parsedSnapshot
 
-  const [dismissedWarnings, setDismissedWarnings] = useState([])
-  const [expandedCard,      setExpandedCard]       = useState(null)
-  const [showHistory,       setShowHistory]        = useState(false)
-  const [isPoking,          setIsPoking]           = useState(false)
-  const [pokeMessage,       setPokeMessage]        = useState(null)
-  const [todayCheckin,      setTodayCheckin]       = useState(null)
-  const [checkinLoaded,     setCheckinLoaded]      = useState(false)
-  const [showCheckinPrompt, setShowCheckinPrompt]  = useState(false)
+  const [dismissedWarnings, setDismissedWarnings] = useState([])  // keys of dismissed alert cards
+  const [showHistory,       setShowHistory]        = useState(false) // toggle for dismissed list
+  const [isPoking,          setIsPoking]           = useState(false) // prevents rapid repeat pokes
+  const [pokeMessage,       setPokeMessage]        = useState(null)  // temporary poke response text
 
-  const todayStr = new Date().toLocaleDateString('en-CA')
-
-  useEffect(() => {
-    async function loadTodayCheckin() {
-      if (isGuest()) {
-        try {
-          const habits = JSON.parse(localStorage.getItem(LS_KEY) || '[]')
-          const found = habits.find(h => h.date === todayStr)
-          setTodayCheckin(found || null)
-          if (!found) setShowCheckinPrompt(true)
-        } catch { setTodayCheckin(null); setShowCheckinPrompt(true) }
-        setCheckinLoaded(true)
-        return
-      }
-      try {
-        const token = await getToken()
-        if (!token) { setCheckinLoaded(true); return }
-        const res = await fetch(`${API}/habits`, { headers: { Authorization: `Bearer ${token}` } })
-        const data = await res.json()
-        if (Array.isArray(data)) {
-          const found = data.find(h => new Date(h.date).toLocaleDateString('en-CA') === todayStr)
-          setTodayCheckin(found || null)
-          if (!found) setShowCheckinPrompt(true)
-        }
-      } catch (err) { console.error(err) }
-      setCheckinLoaded(true)
-    }
-    loadTodayCheckin()
-  }, [])
-
+  // If there is no snapshot at all, redirect back to onboarding
   if (!baseSnapshot) return <Navigate to="/onboarding" replace />
 
-  // Use today's check-in for scoring if available, otherwise fall back to onboarding responses
-  const scoringInput      = baseSnapshot.questionnaireResponses ?? baseSnapshot.responses
-  const onboardingScoring = calculateSnapshotFromResponses(scoringInput)
+  // Re-run scoring from raw responses so the displayed values stay in sync with scoring.js
+  const scoringInput     = baseSnapshot.questionnaireResponses ?? baseSnapshot.responses
+  const recomputedScoring = calculateSnapshotFromResponses(scoringInput)
 
-  // Get social score from onboarding Q4 to carry into check-in scoring
-  const socialScore = onboardingScoring
-    ? onboardingScoring.domainScoresLegacy.find(d => d.key === 'social_energy')?.score ?? 60
-    : 60
-
-  // If we have today's check-in, use it for the live score; otherwise use onboarding
-  const checkinScoring = todayCheckin
-    ? calculateSnapshotFromCheckin(todayCheckin, socialScore)
-    : null
-
-  const snapshot = checkinScoring
-    ? { ...baseSnapshot, ...checkinScoring }
-    : onboardingScoring
-      ? {
-          ...baseSnapshot,
-          overallScore:          onboardingScoring.overallScore,
-          overallInterpretation: onboardingScoring.overallInterpretation,
-          domainScores:          onboardingScoring.domainScoresLegacy,
-        }
-      : baseSnapshot
+  // Merge recomputed scores on top of the base snapshot (overrides any stale cached values)
+  const snapshot = recomputedScoring
+    ? {
+        ...baseSnapshot,
+        overallScore:          recomputedScoring.overallScore,
+        overallInterpretation: recomputedScoring.overallInterpretation,
+        domainScores:          recomputedScoring.domainScoresLegacy,
+      }
+    : baseSnapshot
 
   const petState  = getPetState(snapshot)
   const petSpeech = getPetSpeech(snapshot)
@@ -618,26 +568,6 @@ function Dashboard() {
     <div className="dash-wrap">
       <NeuralBackground />
 
-      {/* ── Check-in prompt modal ──────────────────────────────────────────── */}
-      {showCheckinPrompt && checkinLoaded && (
-        <div className="checkin-prompt-overlay" onClick={() => setShowCheckinPrompt(false)}>
-          <div className="checkin-prompt-box" onClick={e => e.stopPropagation()}>
-            <div className="checkin-prompt-emoji">🧠</div>
-            <div className="checkin-prompt-title">Update your brain score</div>
-            <div className="checkin-prompt-sub">
-              You haven't checked in today yet. Your score is based on your last check-in.
-              Log today's habits to get your latest brain health score.
-            </div>
-            <div className="checkin-prompt-actions">
-              <Link to="/habits" className="checkin-prompt-btn">Go to Habit Tracker →</Link>
-              <button className="checkin-prompt-dismiss" onClick={() => setShowCheckinPrompt(false)}>
-                Use last score
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* ── Header ─────────────────────────────────────────────────────────── */}
       <div className="dash-header">
         <div>
@@ -647,7 +577,7 @@ function Dashboard() {
         <div className="dash-date">{today}</div>
       </div>
 
-      {/* ── Pet + Vitals section (side by side) ─────────────────────────────── */}
+      {/* ── Pet section ────────────────────────────────────────────────────── */}
       <div className="pet-section">
         <div className="pet-left">
           <BrainPet petState={petState} onPoke={handlePoke} isPoking={isPoking} />
@@ -656,7 +586,7 @@ function Dashboard() {
           </button>
         </div>
 
-        <div className="pet-middle">
+        <div className="pet-right">
           <div className="pet-name-row">
             <div className="pet-name">Brainy</div>
             <div className={`pet-status-badge ${PET_STATES[petState].badgeClass}`}>
@@ -676,175 +606,138 @@ function Dashboard() {
             </span>
           </div>
         </div>
-
-        <div className="pet-vitals">
-          <div className="pet-vitals-heading">Brainy's Vitals</div>
-          {snapshot.domainScores.map((domain) => {
-            const meta = PET_STAT_META[domain.key]
-            const tone = statusTone(domain.score)
-            return (
-              <div key={domain.key} className="pet-stat-row">
-                <div className="pet-stat-icon-label">
-                  <span className="pet-stat-icon">{meta.icon}</span>
-                  <span className="pet-stat-label">{meta.label}</span>
-                </div>
-                <div className="pet-stat-track">
-                  <div
-                    className={`pet-stat-fill tone-${tone}`}
-                    style={{ '--stat-w': `${domain.score}%` }}
-                  />
-                  <div className="pet-stat-segments">
-                    {Array.from({ length: 10 }).map((_, i) => (
-                      <div key={i} className="pet-stat-seg" />
-                    ))}
-                  </div>
-                </div>
-                <div className={`pet-stat-num tone-${tone}`}>{domain.score}</div>
-                <div className={`pet-stat-copy tone-${tone}`}>{statusCopy(domain.score)}</div>
-              </div>
-            )
-          })}
-        </div>
       </div>
 
-      {/* ── Biggest shifts + What stands out (side by side) ────────────────── */}
-      <div className="shifts-standout-row">
+      {/* ── Pet stats (domain scores) ───────────────────────────────────────── */}
+      <div className="section-heading">Brainy's vitals</div>
+      <div className="pet-stats-card" {...tilt}>
+        {snapshot.domainScores.map((domain) => {
+          const meta = PET_STAT_META[domain.key]
+          const tone = statusTone(domain.score)
+          return (
+            <div key={domain.key} className="pet-stat-row">
+              <div className="pet-stat-icon-label">
+                <span className="pet-stat-icon">{meta.icon}</span>
+                <span className="pet-stat-label">{meta.label}</span>
+              </div>
+              <div className="pet-stat-track">
+                <div
+                  className={`pet-stat-fill tone-${tone}`}
+                  style={{ '--stat-w': `${domain.score}%` }}
+                />
+                <div className="pet-stat-segments">
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <div key={i} className="pet-stat-seg" />
+                  ))}
+                </div>
+              </div>
+              <div className={`pet-stat-num tone-${tone}`}>{domain.score}</div>
+              <div className={`pet-stat-copy tone-${tone}`}>{statusCopy(domain.score)}</div>
+            </div>
+          )
+        })}
+      </div>
 
-        <div className="shifts-col">
-          <div className="section-heading">Biggest shifts</div>
-          <div className="toast-stack">
-            {!dismissedWarnings.includes('priority') && (
-              <div className={`toast-card toast-${statusTone(priority.score)}`} {...tilt}>
-                <div className="toast-left">
-                  <div className="toast-icon-wrap">
-                    <span className="toast-emoji">{DOMAIN_ICONS[priority.key]}</span>
-                    <span className="toast-pulse"></span>
-                  </div>
-                </div>
-                <div className="toast-body">
-                  <div className="toast-tag">⚠ Priority 1</div>
-                  <div className="toast-title">{priority.label}</div>
-                  <div className="toast-score">{priority.score}<span>/100</span></div>
-                  <div className="toast-desc">This is your main area to focus on right now.</div>
-                  <div className="toast-tip">{DOMAIN_TIPS[priority.key] || '💡 Small daily changes add up over time.'}</div>
-                </div>
-                <button className="toast-dismiss" onClick={() => dismissWarning('priority')}>×</button>
+      {/* ── Biggest shifts ──────────────────────────────────────────────────── */}
+      <div className="section-heading">Biggest shifts</div>
+
+      <div className="toast-stack">
+        {!dismissedWarnings.includes('priority') && (
+          <div className={`toast-card toast-${statusTone(priority.score)}`} {...tilt}>
+            <div className="toast-left">
+              <div className="toast-icon-wrap">
+                <span className="toast-emoji">{DOMAIN_ICONS[priority.key]}</span>
+                <span className="toast-pulse"></span>
               </div>
-            )}
-            {!dismissedWarnings.includes('secondary') && (
-              <div className={`toast-card toast-${statusTone(secondaryPriority.score)}`} {...tilt}>
-                <div className="toast-left">
-                  <div className="toast-icon-wrap">
-                    <span className="toast-emoji">{DOMAIN_ICONS[secondaryPriority.key]}</span>
-                    <span className="toast-pulse"></span>
-                  </div>
-                </div>
-                <div className="toast-body">
-                  <div className="toast-tag">↑ Priority 2</div>
-                  <div className="toast-title">{secondaryPriority.label}</div>
-                  <div className="toast-score">{secondaryPriority.score}<span>/100</span></div>
-                  <div className="toast-desc">Next best lever to work on after your top priority.</div>
-                  <div className="toast-tip">{DOMAIN_TIPS[secondaryPriority.key] || '💡 Small daily changes add up over time.'}</div>
-                </div>
-                <button className="toast-dismiss" onClick={() => dismissWarning('secondary')}>×</button>
-              </div>
-            )}
+            </div>
+            <div className="toast-body">
+              <div className="toast-tag">⚠ Priority 1</div>
+              <div className="toast-title">{priority.label}</div>
+              <div className="toast-score">{priority.score}<span>/100</span></div>
+              <div className="toast-desc">This is your main area to focus on right now.</div>
+            </div>
+            <button className="toast-dismiss" onClick={() => dismissWarning('priority')}>×</button>
           </div>
+        )}
+        {!dismissedWarnings.includes('secondary') && (
+          <div className={`toast-card toast-${statusTone(secondaryPriority.score)}`} {...tilt}>
+            <div className="toast-left">
+              <div className="toast-icon-wrap">
+                <span className="toast-emoji">{DOMAIN_ICONS[secondaryPriority.key]}</span>
+                <span className="toast-pulse"></span>
+              </div>
+            </div>
+            <div className="toast-body">
+              <div className="toast-tag">↑ Priority 2</div>
+              <div className="toast-title">{secondaryPriority.label}</div>
+              <div className="toast-score">{secondaryPriority.score}<span>/100</span></div>
+              <div className="toast-desc">Next best lever to work on after your top priority.</div>
+            </div>
+            <button className="toast-dismiss" onClick={() => dismissWarning('secondary')}>×</button>
+          </div>
+        )}
+      </div>
 
-          {dismissedWarnings.length > 0 && (
-            <div className="dismissed-section">
-              <button className="dismissed-toggle" onClick={() => setShowHistory(!showHistory)}>
-                {showHistory ? 'Hide' : 'Show'} dismissed ({dismissedWarnings.length})
-              </button>
-              {showHistory && (
-                <div className="dismissed-list">
-                  {dismissedWarnings.includes('priority') && (
-                    <div className="dismissed-item">{priority.label} — main priority</div>
-                  )}
-                  {dismissedWarnings.includes('secondary') && (
-                    <div className="dismissed-item">{secondaryPriority.label} — next to watch</div>
-                  )}
-                </div>
+      {dismissedWarnings.length > 0 && (
+        <div className="dismissed-section">
+          <button className="dismissed-toggle" onClick={() => setShowHistory(!showHistory)}>
+            {showHistory ? 'Hide' : 'Show'} dismissed ({dismissedWarnings.length})
+          </button>
+          {showHistory && (
+            <div className="dismissed-list">
+              {dismissedWarnings.includes('priority') && (
+                <div className="dismissed-item">{priority.label} — main priority</div>
+              )}
+              {dismissedWarnings.includes('secondary') && (
+                <div className="dismissed-item">{secondaryPriority.label} — next to watch</div>
               )}
             </div>
           )}
         </div>
+      )}
 
-        <div className="standout-col">
-          <div className="section-heading">What stands out</div>
-          <div className="standout-grid">
-            <div className="standout-card green" {...tilt} onClick={() => setExpandedCard(expandedCard === 'strongest' ? null : 'strongest')} style={{cursor:'pointer'}}>
-              <img className="standout-img" src="https://images.unsplash.com/photo-1593811167562-9cef47bfc4d7?w=200&q=80" alt="strongest" />
-              <div className="standout-label">Strongest {expandedCard === 'strongest' ? '▲' : '▼'}</div>
-              <div className="standout-domain">{strongest.label}</div>
-              <div className="standout-score">{strongest.score}/100</div>
-              <div className="standout-bar-track">
-                <div className="standout-bar-fill green" style={{ '--target-width': `${strongest.score}%` }}></div>
-              </div>
-              {expandedCard === 'strongest' && (
-                <div className="standout-expanded">
-                  <div className="standout-indicator"><span>Sleep</span><span>{snapshot.domainScores?.find(d=>d.key==='sleep_rhythm')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Screen</span><span>{snapshot.domainScores?.find(d=>d.key==='screen_exposure')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Activity</span><span>{snapshot.domainScores?.find(d=>d.key==='move_mode')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Social</span><span>{snapshot.domainScores?.find(d=>d.key==='social_energy')?.score ?? '—'}/100</span></div>
-                </div>
-              )}
-            </div>
-            <div className="standout-card red" {...tilt} onClick={() => setExpandedCard(expandedCard === 'focus' ? null : 'focus')} style={{cursor:'pointer'}}>
-              <img className="standout-img" src="https://images.unsplash.com/photo-1559757175-5700dde675bc?w=200&q=80" alt="focus" />
-              <div className="standout-label">Focus here {expandedCard === 'focus' ? '▲' : '▼'}</div>
-              <div className="standout-domain">{priority.label}</div>
-              <div className="standout-score">{priority.score}/100</div>
-              <div className="standout-bar-track">
-                <div className="standout-bar-fill red" style={{ '--target-width': `${priority.score}%` }}></div>
-              </div>
-              {expandedCard === 'focus' && (
-                <div className="standout-expanded">
-                  <div className="standout-indicator"><span>Sleep</span><span>{snapshot.domainScores?.find(d=>d.key==='sleep_rhythm')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Screen</span><span>{snapshot.domainScores?.find(d=>d.key==='screen_exposure')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Activity</span><span>{snapshot.domainScores?.find(d=>d.key==='move_mode')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Social</span><span>{snapshot.domainScores?.find(d=>d.key==='social_energy')?.score ?? '—'}/100</span></div>
-                </div>
-              )}
-            </div>
-            {selectedSleepBand && (
-              <div className="standout-card blue" {...tilt} onClick={() => setExpandedCard(expandedCard === 'sleep' ? null : 'sleep')} style={{cursor:'pointer'}}>
-                <img className="standout-img" src="https://images.unsplash.com/photo-1586042091284-bd35c8c1d917?w=200&q=80" alt="sleep" />
-                <div className="standout-label">Your sleep {expandedCard === 'sleep' ? '▲' : '▼'}</div>
-                <div className="standout-domain">{selectedSleepBand.midpoint}h avg</div>
-                <div className="standout-score">Aus avg {SLEEP_AVERAGE_18_24.overall}h</div>
-                <div className="standout-bar-track">
-                  <div className="standout-bar-fill blue" style={{ '--target-width': `${(selectedSleepBand.midpoint / 10) * 100}%` }}></div>
-                </div>
-                {expandedCard === 'sleep' && (
-                  <div className="standout-expanded">
-                    <div className="standout-indicator"><span>Your sleep</span><span>{selectedSleepBand.midpoint}h</span></div>
-                    <div className="standout-indicator"><span>Aus avg (18-24)</span><span>{SLEEP_AVERAGE_18_24.overall}h</span></div>
-                    <div className="standout-indicator"><span>Sleep score</span><span>{snapshot.domainScores?.find(d=>d.key==='sleep_rhythm')?.score ?? '—'}/100</span></div>
-                  </div>
-                )}
-              </div>
-            )}
-            <div className="standout-card amber" {...tilt} onClick={() => setExpandedCard(expandedCard === 'overall' ? null : 'overall')} style={{cursor:'pointer'}}>
-              <img className="standout-img" src="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=200&q=80" alt="overall" />
-              <div className="standout-label">Overall vibe {expandedCard === 'overall' ? '▲' : '▼'}</div>
-              <div className="standout-domain">{snapshot.overallScore}/100</div>
-              <div className="standout-score">{snapshot.overallInterpretation}</div>
-              <div className="standout-bar-track">
-                <div className="standout-bar-fill amber" style={{ '--target-width': `${snapshot.overallScore}%` }}></div>
-              </div>
-              {expandedCard === 'overall' && (
-                <div className="standout-expanded">
-                  <div className="standout-indicator"><span>Sleep</span><span>{snapshot.domainScores?.find(d=>d.key==='sleep_rhythm')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Screen</span><span>{snapshot.domainScores?.find(d=>d.key==='screen_exposure')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Activity</span><span>{snapshot.domainScores?.find(d=>d.key==='move_mode')?.score ?? '—'}/100</span></div>
-                  <div className="standout-indicator"><span>Social</span><span>{snapshot.domainScores?.find(d=>d.key==='social_energy')?.score ?? '—'}/100</span></div>
-                </div>
-              )}
-            </div>
+      {/* ── What stands out ─────────────────────────────────────────────────── */}
+      <div className="section-heading">What stands out</div>
+
+      <div className="standout-grid">
+        <div className="standout-card green" {...tilt}>
+          <img className="standout-img" src="https://images.unsplash.com/photo-1593811167562-9cef47bfc4d7?w=200&q=80" alt="strongest" />
+          <div className="standout-label">Strongest</div>
+          <div className="standout-domain">{strongest.label}</div>
+          <div className="standout-score">{strongest.score}/100</div>
+          <div className="standout-bar-track">
+            <div className="standout-bar-fill green" style={{ '--target-width': `${strongest.score}%` }}></div>
           </div>
         </div>
-
+        <div className="standout-card red" {...tilt}>
+          <img className="standout-img" src="https://images.unsplash.com/photo-1559757175-5700dde675bc?w=200&q=80" alt="focus" />
+          <div className="standout-label">Focus here</div>
+          <div className="standout-domain">{priority.label}</div>
+          <div className="standout-score">{priority.score}/100</div>
+          <div className="standout-bar-track">
+            <div className="standout-bar-fill red" style={{ '--target-width': `${priority.score}%` }}></div>
+          </div>
+        </div>
+        {selectedSleepBand && (
+          <div className="standout-card blue" {...tilt}>
+            <img className="standout-img" src="https://images.unsplash.com/photo-1586042091284-bd35c8c1d917?w=200&q=80" alt="sleep" />
+            <div className="standout-label">Your sleep</div>
+            <div className="standout-domain">{selectedSleepBand.midpoint}h avg</div>
+            <div className="standout-score">Aus avg {SLEEP_AVERAGE_18_24.overall}h</div>
+            <div className="standout-bar-track">
+              <div className="standout-bar-fill blue" style={{ '--target-width': `${(selectedSleepBand.midpoint / 10) * 100}%` }}></div>
+            </div>
+          </div>
+        )}
+        <div className="standout-card amber" {...tilt}>
+          <img className="standout-img" src="https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?w=200&q=80" alt="overall" />
+          <div className="standout-label">Overall vibe</div>
+          <div className="standout-domain">{snapshot.overallScore}/100</div>
+          <div className="standout-score">{snapshot.overallInterpretation}</div>
+          <div className="standout-bar-track">
+            <div className="standout-bar-fill amber" style={{ '--target-width': `${snapshot.overallScore}%` }}></div>
+          </div>
+        </div>
       </div>
 
       {/* ── Reads ───────────────────────────────────────────────────────────── */}
